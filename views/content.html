@@ -3,6 +3,7 @@
     <div id="extension-bluetoothpairing-content-container">
         <h3 id="extension-bluetoothpairing-title">Bluetooth</h3>
 
+        
 		<div id="extension-bluetoothpairing-do-not-scan-until" class="extension-bluetoothpairing-area extension-bluetoothpairing-hidden">
 			<h3>Scanning is temporarily disabled</h3>
 			<p>A request was made to not perform any scans for 5 minutes. The Matter addon can do this, for example, to avoid any interference with the device pairing process.</p>
@@ -27,6 +28,12 @@
             <h2 class="extension-bluetoothpairing-list-title">Paired</h2>
             <div id="extension-bluetoothpairing-list-paired" class="extension-bluetoothpairing-list"></div>
         
+            <div id="extension-bluetoothpairing-loading-container">
+                <div class="extension-bluetoothpairing-spinner">
+                    <div></div><div></div><div></div><div></div>
+                </div>
+            </div>
+
             <div id="extension-bluetoothpairing-list-discovered" class="extension-bluetoothpairing-list"></div>
             
             <div id="extension-bluetoothpairing-list-trackers" class="extension-bluetoothpairing-list"></div>

@@ -334,144 +334,146 @@ class BluetoothpairingAPIHandler(APIHandler):
         speaker_keep_alive_counter = 0
         clock_loop_counter = 0
         while self.running:
+            
             try:
-                
-                # Discoverable countdown
-                if self.discoverable_countdown > 0:
-                    if self.discoverable_countdown == 1:
-                        self.set_discoverable(False)
-                    self.discoverable_countdown -= 1
+                if self.persistent_data['power'] == True:
                     
-                if time.time() > self.do_not_scan_until:
-                    if self.do_device_scan:
-                        if self.DEBUG:
-                            print("clock: starting scan. Duration: " + str(self.scan_duration))
+                    # Discoverable countdown
+                    if self.discoverable_countdown > 0:
+                        if self.discoverable_countdown == 1:
+                            self.set_discoverable(False)
+                        self.discoverable_countdown -= 1
                         
-                        self.do_device_scan = False
-                        self.scanning = True
-                        self.scanning_start_time = time.time()
-                        clock_loop_counter = 0
-                
-                        try:
-                    
-                            time.sleep(2) # make sure other commands have finished
-                    
-                            if self.running:
-                                self.adapter.set_currently_scanning_on_thing(True)
-                                #scan_output = self.bluetoothctl('--timeout ' + str(self.scan_duration) + ' scan on>/dev/null')
-                                subprocess.Popen(["sudo","bluetoothctl","--timeout",str(self.scan_duration),"scan","on"],stdout=subprocess.PIPE) # running this alongside the Bleak scan helps it detect non-BLE devices too.
-                                scan_output = run_command("sudo python3 " + str(self.scanner_path) + ' ' + str(self.scan_duration))
-                                self.adapter.set_currently_scanning_on_thing(False)
-                                if self.DEBUG:
-                                    print("scan output: \n" + str(scan_output))
-                                try:
-                                    self.scan_result = json.loads(scan_output)
-                            
-                                    self.create_devices_list()
-                                except Exception as ex:
-                                    if self.DEBUG:
-                                        print("caught error calling/parsing scanner: " + str(ex))
-                        
-                        
-                        except Exception as ex:
+                    if time.time() > self.do_not_scan_until:
+                        if self.do_device_scan:
                             if self.DEBUG:
-                                print("clock: caught scan error: " + str(ex))
-                    
-                    
-                        self.scan_duration = self.periodic_scanning_duration # reset scan duration to the periodic one, in case this was a user-initiated scan
-                        self.scanning = False
-                        if self.DEBUG:
-                            print("clock: scan complete")
-                    
-                
-                
-                    
-                    
-                    # Periodic scanning timer
-                    if self.periodic_scanning_interval > 0 and self.persistent_data['periodic_scanning'] == True:
-                        clock_loop_counter += 1
-                
-                        # Every X minutes check if connected devices are still connected, or if trusted paired devices have reconnected themselves, or if trackers are present
-                        if clock_loop_counter > self.periodic_scanning_interval * 60:
+                                print("clock: starting scan. Duration: " + str(self.scan_duration))
+                            
+                            self.do_device_scan = False
+                            self.scanning = True
+                            self.scanning_start_time = time.time()
                             clock_loop_counter = 0
-                            self.do_device_scan = True
-                            
-                
-                        # Updating tracker detected state on thing
-                        if clock_loop_counter % 6 == 0:
+                    
                             try:
-                                current_time = time.time()
-                            
-                                # Toggle the "recent new tracker" switch on the thing
-                                recent_new_tracker_detected = False
-                                if current_time - self.persistent_data['last_time_new_tracker_detected'] < 300:
-                                    recent_new_tracker_detected = True
-                                
-                                if recent_new_tracker_detected != self.recent_new_tracker:
-                                    self.recent_new_tracker = recent_new_tracker_detected 
-                                    self.adapter.set_recent_tracker_on_thing(recent_new_tracker_detected)
                         
+                                time.sleep(2) # make sure other commands have finished
                         
-                                if self.DEBUG:
-                                    print("__checking known trackers. Length: " + str(len(self.persistent_data['known_trackers'])))
-                                
-                                recently_spotted_known_trackers_count = 0
-                                for tracker_mac in self.persistent_data['known_trackers']:
-                                    #if self.DEBUG:
-                                    #    print("known_trackers mac: " + str(tracker_mac))
-                                    
-                                    # Get timestamps for tracker
-                                    last_time_spotted = self.persistent_data['known_trackers'][tracker_mac]['last_seen']
-                                    first_time_spotted = self.persistent_data['known_trackers'][tracker_mac]['first_seen']
-                                    #if self.DEBUG:
-                                    #    print("- known tracker first time spotted: " + str(first_time_spotted))
-                                    #    print("- known tracker last time spotted: " + str(last_time_spotted))
-                                    
-                                    # count how many known trackers were detected in the last 15 minutes. This helps ignore passers by, and helps accumulate data from multiple separate scans that may have occured in the last 15 minutes.
-                                    if current_time - last_time_spotted < self.suspiciousness_duration:
-                                        recently_spotted_known_trackers_count += 1
-                            
-                                    # trackers that were spotted long ago may be forgotten? Just in case someone living in a high-traffic areas is swamped with trackers that linger for 15 minutes (living above a store?).
-                                    if len(self.persistent_data['known_trackers']) > 100:
-                                        if current_time - first_time_spotted > 604800: # a week
-                                            del self.persistent_data['known_trackers'][tracker_mac]
-                        
-                                if self.DEBUG:
-                                    print("recently_spotted_known_trackers_count: " + str(recently_spotted_known_trackers_count))
-                                if recently_spotted_known_trackers_count != self.persistent_data['previous_tracker_count']:
-                                    self.adapter.set_trackers_on_thing(recently_spotted_known_trackers_count)
+                                if self.running:
+                                    self.adapter.set_currently_scanning_on_thing(True)
+                                    #scan_output = self.bluetoothctl('--timeout ' + str(self.scan_duration) + ' scan on>/dev/null')
+                                    subprocess.Popen(["sudo","bluetoothctl","--timeout",str(self.scan_duration),"scan","on"],stdout=subprocess.PIPE) # running this alongside the Bleak scan helps it detect non-BLE devices too.
+                                    scan_output = run_command("sudo python3 " + str(self.scanner_path) + ' ' + str(self.scan_duration))
+                                    self.adapter.set_currently_scanning_on_thing(False)
                                     if self.DEBUG:
-                                        print("number of detected known trackers changed to: " + str(recently_spotted_known_trackers_count))
-                                self.persistent_data['previous_tracker_count'] = recently_spotted_known_trackers_count
+                                        print("scan output: \n" + str(scan_output))
+                                    try:
+                                        self.scan_result = json.loads(scan_output)
+                                
+                                        self.create_devices_list()
+                                    except Exception as ex:
+                                        if self.DEBUG:
+                                            print("caught error calling/parsing scanner: " + str(ex))
+                            
                             
                             except Exception as ex:
                                 if self.DEBUG:
-                                    print("clock: error while looping over known trackers: " + str(ex))
+                                    print("clock: caught scan error: " + str(ex))
                         
                         
-
-
-                    # Keep connected speakers awake
-                    speaker_keep_alive_counter += 1
-                    if speaker_keep_alive_counter > 26:
-                        speaker_keep_alive_counter = 0
+                            self.scan_duration = self.periodic_scanning_duration # reset scan duration to the periodic one, in case this was a user-initiated scan
+                            self.scanning = False
+                            if self.DEBUG:
+                                print("clock: scan complete")
+                        
                     
-                        if self.DEBUG:
-                            print("clock: starting periodic attempt to keep connected speakers awake")
-                        # Play silence.wav to connected speakers
-                        for previously_connected_device in self.persistent_data['connected']:
-                            if 'type' in previously_connected_device and 'address' in previously_connected_device:
-                                if previously_connected_device['type'] == 'audio-card':
-                                    if self.DEBUG:
-                                        print(" keeping speaker awake: " + str(previously_connected_device))
-                                    #try:
-                                    #    os.system('aplay  -D bluealsa:DEV=' + previously_connected_device['address'] + ' ' + self.silence_file_path)
-                                    #except Exception as ex:
-                                    #    print("error while keeping speaker alive: " + str(ex))
+                    
+                        
+                        
+                        # Periodic scanning timer
+                        if self.periodic_scanning_interval > 0 and self.persistent_data['periodic_scanning'] == True:
+                            clock_loop_counter += 1
+                    
+                            # Every X minutes check if connected devices are still connected, or if trusted paired devices have reconnected themselves, or if trackers are present
+                            if clock_loop_counter > self.periodic_scanning_interval * 60:
+                                clock_loop_counter = 0
+                                self.do_device_scan = True
+                                
+                    
+                            # Updating tracker detected state on thing
+                            if clock_loop_counter % 6 == 0:
+                                try:
+                                    current_time = time.time()
+                                
+                                    # Toggle the "recent new tracker" switch on the thing
+                                    recent_new_tracker_detected = False
+                                    if current_time - self.persistent_data['last_time_new_tracker_detected'] < 300:
+                                        recent_new_tracker_detected = True
                                     
-                else:
-                    if self.DEBUG:
-                        print("scanning is temporarily blocked")
+                                    if recent_new_tracker_detected != self.recent_new_tracker:
+                                        self.recent_new_tracker = recent_new_tracker_detected 
+                                        self.adapter.set_recent_tracker_on_thing(recent_new_tracker_detected)
+                            
+                            
+                                    if self.DEBUG:
+                                        print("__checking known trackers. Length: " + str(len(self.persistent_data['known_trackers'])))
+                                    
+                                    recently_spotted_known_trackers_count = 0
+                                    for tracker_mac in self.persistent_data['known_trackers']:
+                                        #if self.DEBUG:
+                                        #    print("known_trackers mac: " + str(tracker_mac))
+                                        
+                                        # Get timestamps for tracker
+                                        last_time_spotted = self.persistent_data['known_trackers'][tracker_mac]['last_seen']
+                                        first_time_spotted = self.persistent_data['known_trackers'][tracker_mac]['first_seen']
+                                        #if self.DEBUG:
+                                        #    print("- known tracker first time spotted: " + str(first_time_spotted))
+                                        #    print("- known tracker last time spotted: " + str(last_time_spotted))
+                                        
+                                        # count how many known trackers were detected in the last 15 minutes. This helps ignore passers by, and helps accumulate data from multiple separate scans that may have occured in the last 15 minutes.
+                                        if current_time - last_time_spotted < self.suspiciousness_duration:
+                                            recently_spotted_known_trackers_count += 1
+                                
+                                        # trackers that were spotted long ago may be forgotten? Just in case someone living in a high-traffic areas is swamped with trackers that linger for 15 minutes (living above a store?).
+                                        if len(self.persistent_data['known_trackers']) > 100:
+                                            if current_time - first_time_spotted > 604800: # a week
+                                                del self.persistent_data['known_trackers'][tracker_mac]
+                            
+                                    if self.DEBUG:
+                                        print("recently_spotted_known_trackers_count: " + str(recently_spotted_known_trackers_count))
+                                    if recently_spotted_known_trackers_count != self.persistent_data['previous_tracker_count']:
+                                        self.adapter.set_trackers_on_thing(recently_spotted_known_trackers_count)
+                                        if self.DEBUG:
+                                            print("number of detected known trackers changed to: " + str(recently_spotted_known_trackers_count))
+                                    self.persistent_data['previous_tracker_count'] = recently_spotted_known_trackers_count
+                                
+                                except Exception as ex:
+                                    if self.DEBUG:
+                                        print("clock: error while looping over known trackers: " + str(ex))
+                            
+                            
+
+
+                        # Keep connected speakers awake
+                        speaker_keep_alive_counter += 1
+                        if speaker_keep_alive_counter > 26:
+                            speaker_keep_alive_counter = 0
+                        
+                            if self.DEBUG:
+                                print("clock: starting periodic attempt to keep connected speakers awake")
+                            # Play silence.wav to connected speakers
+                            for previously_connected_device in self.persistent_data['connected']:
+                                if 'type' in previously_connected_device and 'address' in previously_connected_device:
+                                    if previously_connected_device['type'] == 'audio-card':
+                                        if self.DEBUG:
+                                            print(" keeping speaker awake: " + str(previously_connected_device))
+                                        #try:
+                                        #    os.system('aplay  -D bluealsa:DEV=' + previously_connected_device['address'] + ' ' + self.silence_file_path)
+                                        #except Exception as ex:
+                                        #    print("error while keeping speaker alive: " + str(ex))
+                                        
+                    else:
+                        if self.DEBUG:
+                            print("scanning is temporarily blocked")
                         
             except Exception as ex:
                 if self.DEBUG:

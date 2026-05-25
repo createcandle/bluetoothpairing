@@ -63,7 +63,12 @@
 
 
 
-
+#extension-bluetoothpairing-loading-container{
+    padding:2rem;
+    display:flex;
+    align-items: center;
+    justify-content: center;
+}
 
 
 
@@ -386,10 +391,6 @@
 }
 
 
-#extension-bluetoothpairing-view .extension-bluetoothpairing-limit:focus{
-}
-
-
 .extension-bluetoothpairing-item-setter > span{
 	display:inline-block;
 }
@@ -482,9 +483,6 @@
 	background-size: .65em auto, 100%;
 	*/
 	
-}
-
-#extension-bluetoothpairing-view select:focus{
 }
 
 

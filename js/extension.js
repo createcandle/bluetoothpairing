@@ -10,6 +10,8 @@
             this.content = '';
 			this.previous_stringified_items = '';
 
+            this.loading_hidden = false
+
             this.item_elements = ['name', 'address'];
             this.all_things;
             this.items_list = [];
@@ -62,6 +64,7 @@
                 return;
             }
             
+            this.loading_hidden = false;
 			this.debug_warning_revealed = false;
 			
             //console.log('in show');
@@ -200,6 +203,14 @@
 						debug_warning_el.style.display = 'block';
 					}
 				}
+            }
+
+            if(this.loading_hidden == false){
+                this.loading_el = this.view.querySelector('#extension-bluetoothpairing-loading-container');
+                if(this.loading_el){
+                    this.loading_el.classList.add('extension-bluetoothpairing-hidden');
+                    this.loading_hidden = true;
+                }
             }
 			
 			
