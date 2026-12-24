@@ -34,12 +34,8 @@
     },
     "schema": {
       "properties": {
-        "Periodic scanning duration": {
-          "description": "Normally the addon will check if paired devices are (still) connected once every 5 minutes. Some other addons (Internet Radio, Voco) use this data). If this is somehow interfering (for example with audio playback), then you can disable it here.",
-          "type": "string"
-        },
         "Periodic scanning interval": {
-          "description": "Every couple of minutes this addon will periodically scan for devices and trackers. Some other addons, such as Voco and Internet radio, can use the latest scan results to determine if bluetooth speakers are available. You can select how many minutes should pass between the scans. The default is 5 minutes. Set it to 0 to disable periodic scanning.",
+          "description": "Every couple of minutes this addon will periodically scan for devices and trackers. Some other addons, such as Voco and Internet radio, can use the latest scan results to determine if bluetooth speakers are available. You can select how many minutes should pass between the scans. The default is 1 minute. Set it to 0 to disable periodic scanning.",
           "enum": [
 			  "0",
               "1",
@@ -70,7 +66,7 @@
           "type": "string"
         },
         "Airtag certainty delay": {
-          "description": "When a new Airtag is discovered it takes a while before it's certain that it has been separated from its owner. In theory this should be clear after 15 minutes, but in practise this seems to take up to 30 minutes. The default is 30. If you set it to a lower value you may be notified of Airtags sooner, but at the cost of getting false alarms.",
+          "description": "When a new Airtag is discovered it takes a while before it's certain that it has been separated from its owner. In theory this should be clear after 15 minutes, but in practice this seems to take up to 30 minutes. The default is 30. If you set it to a lower value you may be notified of Airtags sooner, but at the cost of getting false alarms.",
           "enum": [
               "30",
               "25",
@@ -92,7 +88,7 @@
     }
   },
   "short_name": "Bluetooth",
-  "version": "0.6.12",
+  "version": "0.6.10",
   "web_accessible_resources": [
     "audio/*.wav",
     "css/*.css",

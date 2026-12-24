@@ -66,6 +66,8 @@
             
             this.loading_hidden = false;
 			this.debug_warning_revealed = false;
+			this.previous_stringified_items = ''; // the page starts out empty, so the list must be redrawn
+			this.get_paired = true; // ask for an up to date list of paired devices
 			
             //console.log('in show');
             this.view.innerHTML = this.content;
@@ -403,7 +405,7 @@
 
 					const info_panel = clone.querySelector('.extension-bluetoothpairing-item-info');
 					if(info_panel && typeof items[item]['binary'] != 'undefined'){
-					    info_panel.innerHTML = items[item]['binary'];
+					    info_panel.textContent = items[item]['binary'];
 					}
                     
 
@@ -505,7 +507,7 @@
                                 
 	                            	if(typeof body['state'] == 'boolean'){
 	                                    if( body['state'] == true ){
-	                                        //console.log("pairing succesfull");
+	                                        //console.log("pairing successful");
 	    									main_item.classList.add("extension-bluetoothpairing-item-paired");
 	                                        main_item.classList.remove("extension-bluetoothpairing-item-pairing-failed");
 	                                        this.get_paired = true;
@@ -583,11 +585,15 @@
 							info_panel.innerHTML = "";
 							if( Array.isArray(body['update'])){
     							for (var i = 0; i < body['update'].length; i++) {
-    								info_panel.innerHTML = info_panel.innerHTML + '<span>' + body['update'][i] + '</span>';
+    								const line_el = document.createElement('span');
+    								line_el.textContent = body['update'][i];
+    								info_panel.append(line_el);
     							}
 							}
                             else{
-                                info_panel.innerHTML = info_panel.innerHTML + '<span>' + body['update'] + '</span>';
+                                const line_el = document.createElement('span');
+                                line_el.textContent = body['update'];
+                                info_panel.append(line_el);
                             }
 							
                             
@@ -638,19 +644,21 @@
 								
                                 if (body['state'] != 'ok') {
 	                                if( body['state'] == false ){
-										main_item.querySelectorAll('.extension-bluetoothpairing-enabled')[0].checked = body['state'];
+										// Disconnecting failed, so the device is still connected
+										main_item.querySelectorAll('.extension-bluetoothpairing-enabled')[0].checked = true;
 	                                }
 									else{
 										//console.log("disconnect state ok: ", body['state']);
+										main_item.classList.remove('extension-bluetoothpairing-item-connected');
 									}
                                 }
-								main_item.querySelectorAll('.extension-bluetoothpairing-item-info')[0].innerHTML = body['update'];
-                                main_item.classList.remove('extension-bluetoothpairing-item-connected');
+								main_item.querySelectorAll('.extension-bluetoothpairing-item-info')[0].textContent = body['update'];
                                 
                             }).catch((err) => {
 								if(this.debug){
-									console.error("bluetooth debug: caught server connection error while pairing: ", err);
+									console.error("bluetooth debug: caught server connection error while disconnecting: ", err);
 								}
+								checkbox.checked = true;
                                 
                             });
 

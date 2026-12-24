@@ -9,7 +9,7 @@ from construct import Array, Byte, Const, Int8sl, Int16ub, Struct
 from construct.core import ConstError
 
 from bleak import BleakScanner
-#from bleak.assigned_numbers import AdvertisementDataType
+from bleak.assigned_numbers import AdvertisementDataType
 from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
 from bleak.backends.bluezdbus.advertisement_monitor import OrPattern

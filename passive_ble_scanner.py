@@ -18,9 +18,6 @@ if len(sys.argv) > 1:
 #address_to_look_for = 'F1:D9:3B:39:4D:A2'
 #service_id_to_look_for = '0000feaa-0000-1000-8000-00805f9b34fb'
 
-os.system('sudo touch /run/ble_advertisements.json')
-os.system('sudo chown pi:pi /run/ble_advertisements.json')
-
 class MyScanner:
     def __init__(self):
         self.results = []
@@ -101,6 +98,74 @@ class MyScanner:
         found['advertisement']['service_data'] = advertisement_data.service_data
         found['advertisement']['service_uuids'] = advertisement_data.service_uuids
         found['advertisement']['tx_power'] = advertisement_data.tx_power
+        
+        
+        cleaned = {'manufacturer':0,'type':'normal','name':str(device.name)}
+        
+        properties = device.details['props']
+        for k in properties:
+            #print("$ " + str(k) + " - " + str(type( properties[k] )))
+            if isinstance(properties[k], dict):
+                cleaned[k.lower()] = {}
+                for u in properties[k]:
+                    
+                    if type(properties[k][u]) == bytearray:
+                        properties[k][u] = bytes(properties[k][u])
+                    
+                    #print(">> " + str(u))
+                    #print("-->>" + str(properties[k][u]))
+                    cleaned[k.lower()][u] = str(properties[k][u])
+                    if k == 'ManufacturerData':
+                        #print("manufacturerdata spotted")
+                        cleaned['manufacturer'] = u
+                        cleaned['binary'] = str(properties[k][u])
+                        #print("[0]: " + str(properties[k][u][0]))
+                        #print("[1]: " + str(properties[k][u][1]))
+                        #print("[2]: " + str(properties[k][u][2]))
+                        #print("[3]: " + str(properties[k][u][3]))
+                        
+                        if "'\\x12\\x19" in cleaned['binary']:
+                            #print(">> Airtag spotted")
+                            cleaned['name'] = 'Airtag'
+                            cleaned['type'] = 'tracker'                            
+                            cleaned['airtag_status'] = str(properties[k][u][3])
+                            cleaned['airtag_public_key'] = str(properties[k][u][4]) + '.' + str(properties[k][u][5]) + '.' + str(properties[k][u][6]) + '.' + str(properties[k][u][7]) + '.' + str(properties[k][u][8]) + '.' + str(properties[k][u][9])
+                            
+                        
+                        if "'\\x02\\x15" in cleaned['binary']:
+                            #print(">> Beacon spotted")
+                            cleaned['name'] = 'Beacon'
+                            cleaned['type'] = 'tracker'
+                            
+            elif isinstance(properties[k], list):
+                try:
+                    cleaned[k.lower()] = []
+                    for u in properties[k]:
+                        cleaned[k.lower()].append(str(u))
+                except Exception as ex:
+                    #print("list error: " + str(ex))
+                    pass
+                    
+            elif not isinstance(properties[k], bytes):
+                if k == 'Name':
+                    if 'tile' in properties[k].lower():
+                        #print(">> TILE SPOTTED")
+                        cleaned['type'] = 'tracker'
+                else:
+                    cleaned[k.lower()] = properties[k]
+                    #print("type: " + str(type(properties[k])))
+                    if type(properties[k]) == bytearray:
+                        properties[k]= bytes(properties[k])
+                        
+                    cleaned[k.lower()] = str(properties[k])
+        
+        
+        found['tracker_details'] = cleaned
+        
+        
+        
+        
+        
         
         self.results.append(found)
         

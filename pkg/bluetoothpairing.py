@@ -2,6 +2,7 @@
 
 
 import os
+import re
 import sys
 import csv
 import json
@@ -21,6 +22,9 @@ except:
 from .bluetoothpairing_util import get_manufacturer
 
 
+USER_SCAN_DURATION = 18 # seconds
+
+
 class BluetoothpairingAPIHandler(APIHandler):
     """Bluetoothpairing API handler."""
 
@@ -30,10 +34,10 @@ class BluetoothpairingAPIHandler(APIHandler):
         
         self.DEBUG = False
         
-        self.addon_name = 'bluetoothpairing' # overwritteb by data in manifest
+        self.addon_name = 'bluetoothpairing' # overwritten by data in manifest
         
         
-        # Intiate extension addon API handler
+        # Initiate extension addon API handler
         try:
             #manifest_fname = os.path.join(
             #    os.path.dirname(__file__),
@@ -74,9 +78,12 @@ class BluetoothpairingAPIHandler(APIHandler):
         self.periodic_scanning_duration = 1
         self.periodic_scanning_interval = 1
         self.do_not_scan_until = 0 # temporarily disabled periodic scanning, for example to not interfere with Matter device pairing
+        self.user_scan_requested = False # set when the user asks for a (longer) scan
         self.scan_duration = 2 # in reality, with all the sleep cooldowns, it takes longer than the value of this variable
         self.made_agent = False
-        self.busy_creating_devices_list = False
+        self.devices_list_lock = threading.Lock() # the clock and API requests can both update the devices list
+        self.persistence_lock = threading.Lock()
+        self.last_devices_list_time = 0
         
         
         self.all_devices = []
@@ -297,12 +304,12 @@ class BluetoothpairingAPIHandler(APIHandler):
         if 'Periodic scanning duration' in config:
             self.periodic_scanning_duration = int(config['Periodic scanning duration'])
             if self.DEBUG:
-                print("-Scannning duration preference was in config: " + str(self.periodic_scanning_duration))
+                print("-Scanning duration preference was in config: " + str(self.periodic_scanning_duration))
             
         if 'Periodic scanning interval' in config:
             self.periodic_scanning_interval = int(config['Periodic scanning interval'])
             if self.DEBUG:
-                print("-Scannning interval preference was in config: " + str(self.periodic_scanning_interval))
+                print("-Scanning interval preference was in config: " + str(self.periodic_scanning_interval))
         
         if 'Airtag certainty delay' in config:
             self.suspiciousness_duration = int(config['Airtag certainty delay']) * 60
@@ -346,10 +353,13 @@ class BluetoothpairingAPIHandler(APIHandler):
                         
                     if time.time() > self.do_not_scan_until:
                         if self.do_device_scan:
+                            self.do_device_scan = False
+                            if self.user_scan_requested:
+                                self.user_scan_requested = False
+                                self.scan_duration = USER_SCAN_DURATION
                             if self.DEBUG:
                                 print("clock: starting scan. Duration: " + str(self.scan_duration))
                             
-                            self.do_device_scan = False
                             self.scanning = True
                             self.scanning_start_time = time.time()
                             clock_loop_counter = 0
@@ -362,7 +372,7 @@ class BluetoothpairingAPIHandler(APIHandler):
                                     self.adapter.set_currently_scanning_on_thing(True)
                                     #scan_output = self.bluetoothctl('--timeout ' + str(self.scan_duration) + ' scan on>/dev/null')
                                     subprocess.Popen(["sudo","bluetoothctl","--timeout",str(self.scan_duration),"scan","on"],stdout=subprocess.PIPE) # running this alongside the Bleak scan helps it detect non-BLE devices too.
-                                    scan_output = run_command("sudo python3 " + str(self.scanner_path) + ' ' + str(self.scan_duration))
+                                    scan_output = run_command("sudo python3 " + str(self.scanner_path) + ' ' + str(self.scan_duration), self.scan_duration + 30) # allow extra time for the scanner to start and stop
                                     self.adapter.set_currently_scanning_on_thing(False)
                                     if self.DEBUG:
                                         print("scan output: \n" + str(scan_output))
@@ -381,7 +391,7 @@ class BluetoothpairingAPIHandler(APIHandler):
                         
                         
                             self.scan_duration = self.periodic_scanning_duration # reset scan duration to the periodic one, in case this was a user-initiated scan
-                            self.scanning = False
+                            self.scanning = self.do_device_scan # stays true if the user requested a scan in the meantime
                             if self.DEBUG:
                                 print("clock: scan complete")
                         
@@ -418,7 +428,7 @@ class BluetoothpairingAPIHandler(APIHandler):
                                         print("__checking known trackers. Length: " + str(len(self.persistent_data['known_trackers'])))
                                     
                                     recently_spotted_known_trackers_count = 0
-                                    for tracker_mac in self.persistent_data['known_trackers']:
+                                    for tracker_mac in list(self.persistent_data['known_trackers']): # a copy, as items may be deleted
                                         #if self.DEBUG:
                                         #    print("known_trackers mac: " + str(tracker_mac))
                                         
@@ -429,7 +439,7 @@ class BluetoothpairingAPIHandler(APIHandler):
                                         #    print("- known tracker first time spotted: " + str(first_time_spotted))
                                         #    print("- known tracker last time spotted: " + str(last_time_spotted))
                                         
-                                        # count how many known trackers were detected in the last 15 minutes. This helps ignore passers by, and helps accumulate data from multiple separate scans that may have occured in the last 15 minutes.
+                                        # count how many known trackers were detected in the last 15 minutes. This helps ignore passers by, and helps accumulate data from multiple separate scans that may have occurred in the last 15 minutes.
                                         if current_time - last_time_spotted < self.suspiciousness_duration:
                                             recently_spotted_known_trackers_count += 1
                                 
@@ -472,6 +482,7 @@ class BluetoothpairingAPIHandler(APIHandler):
                                         #    print("error while keeping speaker alive: " + str(ex))
                                         
                     else:
+                        self.scanning = False
                         if self.DEBUG:
                             print("scanning is temporarily blocked")
                         
@@ -485,10 +496,15 @@ class BluetoothpairingAPIHandler(APIHandler):
         
         
     def create_devices_list(self):
+        with self.devices_list_lock:
+            self.update_devices_list()
+            self.last_devices_list_time = time.time()
+
+
+    # Only call this through create_devices_list
+    def update_devices_list(self):
         if self.DEBUG:
-            print("in create_devices_list")
-        if self.busy_creating_devices_list == False:
-            self.busy_creating_devices_list == True
+            print("in update_devices_list")
         
         try:
             devices = []
@@ -500,7 +516,7 @@ class BluetoothpairingAPIHandler(APIHandler):
             
             now_stamp = int(time.time())
             
-            # Part 1, using the information from BluetoothCTL to gat an initial list of paired and connected devices.
+            # Part 1, using the information from BluetoothCTL to get an initial list of paired and connected devices.
             
             if self.blues_version < 60:
                 result = self.bluetoothctl('paired-devices', True) # ask to be returned an array
@@ -540,8 +556,9 @@ class BluetoothpairingAPIHandler(APIHandler):
                                     #if self.DEBUG:
                                     #    print("- info test line: " + str(line))
                                     
-                                    if line.startswith('Name:'):
-                                        info_name = line.replace('Name:','').strip()
+                                    # Only use this name if the device list didn't offer a real one, so that a custom alias is respected
+                                    if line.strip().startswith('Name:') and device['name'].replace('-',':').upper() in ['', 'NONE', device['address'].upper()]:
+                                        info_name = line.replace('Name:','',1).strip()
                                         if len(info_name) > 3 and len(info_name) < 20 and str(info_name).lower().strip() != 'none':
                                             device['name'] = info_name
                                     
@@ -568,10 +585,11 @@ class BluetoothpairingAPIHandler(APIHandler):
                                         if self.DEBUG:
                                             print("device is connected")
                                         
-                                    if 'ManufacturerData Key:' in line:
+                                    # Older versions of bluetoothctl output "ManufacturerData Key: 0x004c", newer ones "ManufacturerData.Key: 0x004c (76)"
+                                    manu_match = re.search(r'ManufacturerData[ .]Key: 0x([0-9A-Fa-f]{4})', line)
+                                    if manu_match:
                                         try:
-                                            line = line.replace('\n','')
-                                            manu_code = str(line[-4:])
+                                            manu_code = manu_match.group(1).upper()
                                             manufacturer = get_manufacturer(manu_code)
                                             if self.DEBUG:
                                                 print("manufacturer: ", manufacturer)
@@ -709,6 +727,8 @@ class BluetoothpairingAPIHandler(APIHandler):
                                     
                                     try:
                                         if 'first_seen' in self.persistent_data['tracker_suspects'][ device['address'] ]:
+                                            device['first_seen'] = self.persistent_data['tracker_suspects'][ device['address'] ]['first_seen'] # copy first seen data over from the suspects list, might be nice in the UI
+                                            
                                             if self.persistent_data['tracker_suspects'][ device['address'] ]['first_seen'] < (now_stamp - self.suspiciousness_duration):
                                                 if self.DEBUG:
                                                     print("ALERT! NEW TRACKER SPOTTED for longer than 15 minutes: " + str(device['address']))
@@ -737,8 +757,6 @@ class BluetoothpairingAPIHandler(APIHandler):
                                                 if self.DEBUG:
                                                     print("This device is in the suspects list, but hasn't been around for 15 minutes yet.")
                                                     
-                                            
-                                            device['first_seen'] = self.persistent_data['tracker_suspects'][ device['address'] ]['first_seen'] # copy first seen data over from the suspects list, might be nice in the UI
                                             
                                         else:
                                             if self.DEBUG:
@@ -780,7 +798,7 @@ class BluetoothpairingAPIHandler(APIHandler):
                 
                 # remove airtags that haven't been seen for more than half an hour from the suspects list
                 try:
-                    for suspect_mac in self.persistent_data['tracker_suspects']:
+                    for suspect_mac in list(self.persistent_data['tracker_suspects']): # a copy, as items may be deleted
                         
                         if self.persistent_data['tracker_suspects'][suspect_mac]['first_seen'] < (now_stamp - (2 * self.suspiciousness_duration)) and self.persistent_data['tracker_suspects'][suspect_mac]['last_seen'] < (now_stamp - (2 * self.suspiciousness_duration)):
                             del self.persistent_data['tracker_suspects'][ suspect_mac ]
@@ -802,8 +820,6 @@ class BluetoothpairingAPIHandler(APIHandler):
         except Exception as ex:
             if self.DEBUG:
                 print('caught error while parsing scan result: ' + str(ex))
-                
-        self.busy_creating_devices_list = False
 
 
 
@@ -906,6 +922,7 @@ class BluetoothpairingAPIHandler(APIHandler):
                     if request.path == '/ajax':
                         if self.DEBUG:
                             print("/ajax request")
+                        state = False
                         if 'action' in request.body:
                             action = str(request.body['action'])
                             
@@ -913,16 +930,40 @@ class BluetoothpairingAPIHandler(APIHandler):
                                 if self.DEBUG:
                                     print("periodic scan temporarily disabled for 5 minutes")
                                 self.do_not_scan_until = int(time.time()) + 300
+                                state = True
                            
                             elif action == 'un-shh':
                                 if self.DEBUG:
                                     print("scanning has been re-enabled early by the user")
                                 self.do_not_scan_until = 0
+                                state = True
+                        
+                        return APIResponse(
+                            status=200,
+                            content_type='application/json',
+                            content=json.dumps({'state':state}),
+                        )
                     
                     elif request.path == '/scan':
                         if self.DEBUG:
                             print("/scan - initiating scan")
                         state = False
+                        
+                        do_not_scan_seconds_remaining = 0
+                        if int(time.time()) < self.do_not_scan_until:
+                            do_not_scan_seconds_remaining = self.do_not_scan_until - int(time.time())
+                            
+                            # Scanning is temporarily disabled. The user can re-enable it from the UI.
+                            return APIResponse(
+                                status=200,
+                                content_type='application/json',
+                                content=json.dumps({
+                                        'state':False, 
+                                        'scanning':False, 
+                                        'do_not_scan_seconds_remaining':do_not_scan_seconds_remaining,
+                                        'do_not_scan_until_remaining':do_not_scan_seconds_remaining,
+                                        'debug':self.DEBUG}),
+                            )
                         
                         try:
                             run_command('rfkill unblock bluetooth')
@@ -931,16 +972,13 @@ class BluetoothpairingAPIHandler(APIHandler):
                             self.bluetoothctl('agent on')
                             self.set_discoverable(True)
                             
-                            self.scan_duration = 18
-                        
-                            do_not_scan_seconds_remaining = 0
-                            if int(time.time()) < self.do_not_scan_until:
-                                do_not_scan_seconds_remaining = self.do_not_scan_until - int(time.time())
-                        
+                            # If a periodic scan is already running, then this scan will start right after it
                             if self.scanning == False:
+                                self.scan_duration = USER_SCAN_DURATION
                                 self.scanning_start_time = time.time()
-                                self.scanning = True
-                                self.do_device_scan = True
+                            self.user_scan_requested = True
+                            self.do_device_scan = True
+                            self.scanning = True
                                 
                             state = True
                             
@@ -975,7 +1013,9 @@ class BluetoothpairingAPIHandler(APIHandler):
                                 #        print("-updating list of paired devices")
                                 #    #self.paired_devices = self.create_devices_list('paired-devices')
                                 
-                                self.create_devices_list()
+                                # Refresh when asked to, and otherwise only occasionally
+                                if get_paired or time.time() - self.last_devices_list_time > 30:
+                                    self.create_devices_list()
                                     
                             except Exception as ex:
                                 if self.DEBUG:
@@ -1003,7 +1043,7 @@ class BluetoothpairingAPIHandler(APIHandler):
                                     'state':True, 
                                     'scanning':self.scanning, 
                                     'scan_progress':scan_progress, 
-                                    'do_not_scan_untl_remaining':do_not_scan_seconds_remaining,
+                                    'do_not_scan_until_remaining':do_not_scan_seconds_remaining,
                                     'discoverable_countdown':self.discoverable_countdown,
                                     'all_devices':self.all_devices,
                                     'debug':self.DEBUG}),
@@ -1020,6 +1060,16 @@ class BluetoothpairingAPIHandler(APIHandler):
                             
                             action = str(request.body['action'])
                             mac = str(request.body['mac'])
+                            
+                            # The mac address is used in shell commands, so only accept a real one
+                            if not valid_mac(mac):
+                                if self.DEBUG:
+                                    print("/update - invalid mac address")
+                                return APIResponse(
+                                    status=400,
+                                    content_type='application/json',
+                                    content=json.dumps({'state' : False, 'update' : "Invalid mac address"}),
+                                )
                             
                             if self.DEBUG:
                                 print("update action: " + str(action))
@@ -1058,7 +1108,7 @@ class BluetoothpairingAPIHandler(APIHandler):
                             elif action == 'pair':
                                 self.bluetoothctl('pairable on')
                                 result = self.bluetoothctl('pair ' + mac)
-                                if 'Pairing successful' in result:
+                                if output_contains(result, 'Pairing successful'):
                                     state = True
                                     
                                     time.sleep(3)
@@ -1068,7 +1118,7 @@ class BluetoothpairingAPIHandler(APIHandler):
                             
                             elif action == 'connect':
                                 result = self.bluetoothctl('connect ' + mac)
-                                if 'Connection successful' in result:
+                                if output_contains(result, 'Connection successful'):
                                     state = True
                                 
                                 time.sleep(2)
@@ -1081,25 +1131,36 @@ class BluetoothpairingAPIHandler(APIHandler):
                                             print("info test: it was connected")
                                     
                                 if state:
-                                    #self.paired_devices = self.create_devices_list() # udpates connected devices list in persistent json
+                                    #self.paired_devices = self.create_devices_list() # updates connected devices list in persistent json
                                     self.create_devices_list()
                                     
                                 
                             elif action == 'trust':
                                 result = self.bluetoothctl('trust ' + mac)
-                                if 'successful' in result:
+                                if output_contains(result, 'trust succeeded'):
                                     state = True
                                     
                                 
                             elif action == 'disconnect':
                                 result = self.bluetoothctl('disconnect ' + mac)
-                                if 'Successful disconnected' in result:
+                                # The wording depends on the version of bluetoothctl
+                                if output_contains(result, 'Successful disconnected') or output_contains(result, 'Disconnection successful'):
                                     state = True
+                                
+                                time.sleep(1)
+                                
+                                info_test = self.bluetoothctl('info ' + mac)
+                                if output_contains(info_test, 'Connected: yes'):
+                                    state = False
+                                elif output_contains(info_test, 'Connected: no'):
+                                    state = True
+                                
+                                self.create_devices_list()
                                     
                                 
                             elif action == 'unpair':
                                 result = self.bluetoothctl('remove ' + mac)
-                                if 'Device has been removed' in result:
+                                if output_contains(result, 'Device has been removed'):
                                     state = True
                                     
                                 time.sleep(3)
@@ -1119,7 +1180,7 @@ class BluetoothpairingAPIHandler(APIHandler):
                             
                             if action != 'info':
                                 if update == '' and state:
-                                    update = action + ' succesful'
+                                    update = action + ' successful'
                                 time.sleep(2) # Give bluetooth some time to settle before the user fires another command
                             
                             return APIResponse(
@@ -1196,27 +1257,21 @@ class BluetoothpairingAPIHandler(APIHandler):
             print("Saving to persistence data store")
 
         try:
-            if not os.path.isfile(self.persistence_file_path):
-                open(self.persistence_file_path, 'a').close()
-                if self.DEBUG:
-                    print("Created an empty persistence file")
-            else:
-                if self.DEBUG:
-                    print("Persistence file existed. Will try to save to it.")
-
-            with open(self.persistence_file_path) as f:
+            with self.persistence_lock:
                 if self.DEBUG:
                     print("saving: " + str(self.persistent_data))
-                try:
-                    json.dump( self.persistent_data, open( self.persistence_file_path, 'w+' ) )
-                except Exception as ex:
-                    print("Error saving to persistence file: " + str(ex))
+                
+                # Write to a temporary file first, so that the existing data survives if something goes wrong
+                data = json.dumps(self.persistent_data)
+                temporary_path = self.persistence_file_path + '.tmp'
+                with open(temporary_path, 'w') as f:
+                    f.write(data)
+                os.replace(temporary_path, self.persistence_file_path)
                 return True
             #self.previous_persistent_data = self.persistent_data.copy()
 
         except Exception as ex:
-            if self.DEBUG:
-                print("Error: could not store data in persistent store: " + str(ex) )
+            print("Error: could not store data in persistent store: " + str(ex) )
             return False
 
 
@@ -1573,7 +1628,13 @@ def run_command(cmd, timeout_seconds=30):
         return None
         
         
+# The output of self.bluetoothctl can be a string or a list of lines
+def output_contains(output, text):
+    if isinstance(output, list):
+        output = "\n".join(output)
+    return text in output
+        
+        
 def valid_mac(mac):
-    return mac.count(':') == 5 and \
-        all(0 <= int(num, 16) < 256 for num in mac.rstrip().split(':')) and \
-        not all(int(num, 16) == 255 for num in mac.rstrip().split(':'))
+    return re.fullmatch(r'[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}', mac) is not None and \
+        mac.upper() != 'FF:FF:FF:FF:FF:FF'

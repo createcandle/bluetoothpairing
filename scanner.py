@@ -41,7 +41,7 @@ def device_found(device: BLEDevice, advertisement_data: AdvertisementData):
         #print(f"{device.details}")
         
         #remove binary values, which hinder JSON printing
-        cleaned = {'manufacturer':0,'type':'normal','name':str(device.name)}
+        cleaned = {'type':'normal','name':str(device.name)}
         properties = device.details['props']
         for k in properties:
             #print("$ " + str(k) + " - " + str(type( properties[k] )))
